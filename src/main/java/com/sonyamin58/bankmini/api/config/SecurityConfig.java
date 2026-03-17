@@ -14,7 +14,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -24,6 +25,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.http.HttpMethod;
 
 import java.util.Arrays;
 
@@ -37,20 +39,33 @@ public class SecurityConfig {
     @Lazy
     private JwtAuthenticationFilter jwtAuthenticationFilter;
 
+    @Autowired
+    private RestAuthEntryPoint restAuthEntryPoint;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, @Lazy JwtAuthenticationFilter jwtAuthenticationFilter) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .exceptionHandling(ex -> ex.authenticationEntryPoint(restAuthEntryPoint))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(
+                                "/",
                                 "/actuator/health",
                                 "/actuator/health/**",
+                                "/api/health/**",
                                 "/api/auth/**",
+                                "/swagger-ui.html",
                                 "/swagger-ui/**",
+                                "/v3/api-docs",
                                 "/v3/api-docs/**",
                                 "/v3/api-docs.yaml"
-                        ).permitAll() // Public endpoints
-                        .anyRequest().authenticated() // All other requests require authentication
+                        )
+                        .permitAll() // Public endpoints
+                        .requestMatchers(HttpMethod.OPTIONS, "/**")
+                        .permitAll() // Allow all OPTIONS requests (CORS preflight)
+                        .anyRequest()
+                        .authenticated() // All other requests require authentication
                 )
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
@@ -65,14 +80,12 @@ public class SecurityConfig {
     @Bean
     CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        // Izinkan asal (origin) spesifik yang perlu mengakses API Anda.
-        // --- THIS IS THE KEY CHANGE ---
-        // Allow ALL origins (use with extreme caution in production!)
-        configuration.setAllowedOrigins(Arrays.asList("*"));
-        // --- END OF KEY CHANGE ---
-        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS")); // Izinkan metode HTTP yang umum
+        // Izinkan semua origins menggunakan allowedOriginPatterns (mendukung wildcard dengan credentials)
+        configuration.setAllowedOriginPatterns(Arrays.asList("*"));
+        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH")); // Izinkan metode HTTP yang umum
         configuration.setAllowedHeaders(Arrays.asList("*")); // Izinkan semua header, termasuk Authorization
         configuration.setAllowCredentials(true); // Izinkan kredensial (seperti cookies atau header otorisasi)
+        configuration.setExposedHeaders(Arrays.asList("Authorization")); // Ekspos header Authorization untuk client
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration); // Terapkan konfigurasi CORS untuk semua jalur
         return source;
@@ -93,8 +106,22 @@ public class SecurityConfig {
 
     @Bean
     public UserDetailsService userDetailsService() throws UserAlreadyExistsException {
-        return username -> (UserDetails) userRepository.findByUsername(username)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
+        return username -> {
+            com.sonyamin58.bankmini.api.model.User userEntity = userRepository.findByUsername(username)
+                    .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
+            
+            // Convert User entity to Spring Security UserDetails
+            // Using User.builder() to create UserDetails without triggering lazy loading of Account
+            return User.builder()
+                    .username(userEntity.getUsername())
+                    .password(userEntity.getPassword())
+                    .authorities(new SimpleGrantedAuthority("ROLE_USER"))
+                    .accountExpired(false)
+                    .accountLocked(false)
+                    .credentialsExpired(false)
+                    .disabled(false)
+                    .build();
+        };
     }
 
     @Bean

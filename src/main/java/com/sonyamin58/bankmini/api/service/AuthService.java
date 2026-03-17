@@ -1,5 +1,6 @@
 package com.sonyamin58.bankmini.api.service;
 
+import com.sonyamin58.bankmini.api.controller.AuthController;
 import com.sonyamin58.bankmini.api.dto.request.LoginRequest;
 import com.sonyamin58.bankmini.api.dto.request.RegisterRequest;
 import com.sonyamin58.bankmini.api.dto.response.AuthResponse;
@@ -15,10 +16,13 @@ import com.sonyamin58.bankmini.api.service.pubsub.EmailProducerService;
 import com.sonyamin58.bankmini.api.utils.Generator;
 import com.sonyamin58.bankmini.api.utils.JwtUtil;
 import jakarta.transaction.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -27,6 +31,8 @@ import java.time.LocalDateTime;
 
 @Service
 public class AuthService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(AuthController.class);
+
     private final UserRepository userRepository;
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
@@ -36,12 +42,14 @@ public class AuthService {
     private final UserDetailsService userDetailsService;
     private final Generator generator;
     private final EmailProducerService emailProducerService;
+    private final LoginRateLimiter loginRateLimiter;
 
     public AuthService(UserRepository userRepository, AccountRepository accountRepository,
                        TransactionRepository transactionRepository, PasswordEncoder passwordEncoder,
                        AuthenticationManager authenticationManager, JwtUtil jwtUtil,
                        UserDetailsService userDetailsService,
-                       Generator generator, EmailProducerService emailProducerService) {
+                       Generator generator, EmailProducerService emailProducerService,
+                       LoginRateLimiter loginRateLimiter) {
         this.userRepository = userRepository;
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
@@ -51,6 +59,7 @@ public class AuthService {
         this.userDetailsService = userDetailsService;
         this.generator = generator;
         this.emailProducerService = emailProducerService;
+        this.loginRateLimiter = loginRateLimiter;
     }
 
     @Transactional
@@ -106,6 +115,8 @@ public class AuthService {
     }
 
     public JwtResponse login(LoginRequest loginRequest) {
+        LOGGER.info("AuthService login request: {}", loginRequest);
+        loginRateLimiter.checkAndConsume(loginRequest.getUsername());
         authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(
                         loginRequest.getUsername(),
@@ -113,9 +124,15 @@ public class AuthService {
                 )
         );
         final UserDetails userDetails = userDetailsService.loadUserByUsername(loginRequest.getUsername());
+        LOGGER.info("AuthService login userDetails: {}", userDetails);
 
-        final String accessToken = jwtUtil.generateAccessToken(userDetails);
-        final String refreshToken = jwtUtil.generateRefreshToken(userDetails);
+        User user = userRepository.findByUsername(loginRequest.getUsername())
+                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + loginRequest.getUsername()));
+
+        final String accessToken = jwtUtil.generateAccessToken(userDetails, user.getId().toString());
+        LOGGER.info("AuthService login accessToken: {}", accessToken);
+        final String refreshToken = jwtUtil.generateRefreshToken(userDetails, user.getId().toString());
+        LOGGER.info("AuthService login refreshToken: {}", refreshToken);
         final Long expiresIn = jwtUtil.getJwtExpiryInMillis(accessToken);
         return new JwtResponse(
                 accessToken,
@@ -127,9 +144,11 @@ public class AuthService {
     public JwtResponse refresh(String refreshToken) {
         String username = jwtUtil.extractUsername(refreshToken);
         UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
 
         if (jwtUtil.validateToken(refreshToken, userDetails)) {
-            final String newAccessToken = jwtUtil.generateAccessToken(userDetails);
+            final String newAccessToken = jwtUtil.generateAccessToken(userDetails, user.getId().toString());
             final Long expiresIn = jwtUtil.getJwtExpiryInMillis(newAccessToken);
 
             return new JwtResponse(

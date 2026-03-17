@@ -1,0 +1,94 @@
+version: "3.9"
+
+services:
+  app:
+    build: .
+    container_name: bankmini-app
+    depends_on:
+      - postgres
+      - rabbitmq
+      - redis
+      - mailhog
+    environment:
+      SPRING_DB_URL: ${POSTGRES_DB_URL}
+      SPRING_DATASOURCE_URL: ${POSTGRES_DB_URL}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_RABBITMQ_HOST: ${SPRING_RABBITMQ_HOST}
+      SPRING_RABBITMQ_PORT: ${SPRING_RABBITMQ_PORT}
+      SPRING_RABBITMQ_USERNAME: ${SPRING_RABBITMQ_USERNAME}
+      SPRING_RABBITMQ_PASSWORD: ${SPRING_RABBITMQ_PASSWORD}
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT}
+      SPRING_REDIS_HOST: ${SPRING_REDIS_HOST}
+      SPRING_REDIS_PORT: ${SPRING_REDIS_PORT}
+      SPRING_REDIS_USERNAME: ${SPRING_REDIS_USERNAME}
+      SPRING_REDIS_PASSWORD: ${SPRING_REDIS_PASSWORD}
+      SERVER_PORT: ${SERVER_PORT}
+    env_file: .env
+    networks:
+      - bankmini_network
+    ports:
+      - "${SERVER_PORT}:${SERVER_PORT}"
+    command: ["java","-jar","/app/app.jar"]
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: bankmini-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    env_file: .env
+    networks:
+      - bankmini_network
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: bankmini-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${SPRING_RABBITMQ_USERNAME}
+      RABBITMQ_DEFAULT_PASS: ${SPRING_RABBITMQ_PASSWORD}
+    ports:
+      - "${SPRING_RABBITMQ_PORT}:5672"
+      - "${SPRING_RABBITMQ_MANAGEMENT_PORT}:15672"
+    env_file: .env
+    networks:
+      - bankmini_network
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+
+  redis:
+    image: redis:7-alpine
+    container_name: bankmini-redis
+    command: redis-server --bind 0.0.0.0
+    ports:
+      - "${SPRING_REDIS_PORT}:6379"
+    env_file: .env
+    networks:
+      - bankmini_network
+    volumes:
+      - redisdata:/data
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: bankmini-mailhog
+    ports:
+      - "${SPRING_MAIL_PORT}:1025"
+      - "${SPRING_MAIL_HOG_PORT}:8025"
+    env_file: .env
+    networks:
+      - bankmini_network
+
+volumes:
+  pgdata:
+  rabbitmqdata:
+  redisdata:
+
+networks:
+  bankmini_network:

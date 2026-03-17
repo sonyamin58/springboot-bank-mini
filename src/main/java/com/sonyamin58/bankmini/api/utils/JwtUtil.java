@@ -2,7 +2,6 @@ package com.sonyamin58.bankmini.api.utils;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -29,8 +28,12 @@ public class JwtUtil {
         return Keys.hmacShaKeyFor(secretString.getBytes());
     }
 
-    public String extractUsername(String token) {
+    public String extractSubject(String token) {
         return extractClaim(token, Claims::getSubject);
+    }
+
+    public String extractUsername(String token) {
+        return extractClaim(token, claims -> claims.get("username", String.class));
     }
 
     public Date extractExpiration(String token) {
@@ -54,20 +57,26 @@ public class JwtUtil {
         return extractExpiration(token).before(new Date());
     }
 
-    public String generateAccessToken(UserDetails userDetails) {
+    public String generateAccessToken(UserDetails userDetails, String userId) {
         Map<String, Object> claims = new HashMap<>();
-        return createToken(claims, userDetails.getUsername(), accessTokenExpiration);
+        claims.put("username", userDetails.getUsername());
+        return createToken(claims, userId, accessTokenExpiration);
     }
 
-    public String generateRefreshToken(UserDetails userDetails) {
+    public String generateRefreshToken(UserDetails userDetails, String userId) {
         Map<String, Object> claims = new HashMap<>();
-        return createToken(claims, userDetails.getUsername(), refreshTokenExpiration);
+        claims.put("username", userDetails.getUsername());
+        return createToken(claims, userId, refreshTokenExpiration);
     }
 
     private String createToken(Map<String, Object> claims, String subject, long expirationTime) {
-        return Jwts.builder().setClaims(claims).setSubject(subject).setIssuedAt(new Date(System.currentTimeMillis()))
+        return Jwts.builder()
+                .setClaims(claims)
+                .setSubject(subject)
+                .setIssuedAt(new Date(System.currentTimeMillis()))
                 .setExpiration(new Date(System.currentTimeMillis() + expirationTime))
-                .signWith(getSigningKey(), SignatureAlgorithm.HS256).compact();
+                .signWith(getSigningKey()) // Library will auto-detect HS256 from SecretKey
+                .compact();
     }
 
     public Boolean validateToken(String token, UserDetails userDetails) {
@@ -76,8 +85,9 @@ public class JwtUtil {
     }
 
     public long getJwtExpiryInMillis(String token) {
-        Claims claims = Jwts.parser()
-                .setSigningKey(secretString)
+        Claims claims = Jwts.parserBuilder()
+                .setSigningKey(getSigningKey())
+                .build()
                 .parseClaimsJws(token)
                 .getBody();
 
