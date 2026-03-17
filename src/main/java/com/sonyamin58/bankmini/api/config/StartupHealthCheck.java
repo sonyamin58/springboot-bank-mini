@@ -43,22 +43,25 @@ public class StartupHealthCheck implements ApplicationRunner {
     private void checkRedis() throws Exception {
         int maxAttempts = 5;
         int attempt = 0;
+        
+        var factory = stringRedisTemplate.getConnectionFactory();
+        if (factory == null) {
+            throw new IllegalStateException("No Redis connection factory");
+        }
+        String host = "unknown";
+        Integer port = null;
+        if (factory instanceof LettuceConnectionFactory lettuceFactory) {
+            host = lettuceFactory.getHostName();
+            port = lettuceFactory.getPort();
+        }
+
+        LOGGER.info("Startup check: Redis config, host={}, port={}", host, port);
         while (attempt < maxAttempts) {
             attempt++;
-            try {
-                var factory = stringRedisTemplate.getConnectionFactory();
-                if (factory == null) {
-                    throw new IllegalStateException("No Redis connection factory");
-                }
+            try {   
                 try (var connection = factory.getConnection()) {
                     if (connection == null) {
                         throw new IllegalStateException("No Redis connection");
-                    }
-                    String host = "unknown";
-                    Integer port = null;
-                    if (factory instanceof LettuceConnectionFactory lettuceFactory) {
-                        host = lettuceFactory.getHostName();
-                        port = lettuceFactory.getPort();
                     }
                     LOGGER.info("Startup check: Redis attempt {}/{}, host={}, port={}", attempt, maxAttempts, host, port);
                     String ping = connection.ping();
