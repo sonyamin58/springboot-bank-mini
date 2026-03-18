@@ -27,7 +27,7 @@ public class MailService {
         try {
             helper.setTo(emailMessage.getTo());
             helper.setSubject(emailMessage.getSubject());
-            helper.setText(emailMessage.getBody(), false); // false for plain text, true for HTML
+            helper.setText(emailMessage.getBody(), true); // send HTML content
             helper.setFrom("no-reply@bankmini.com"); // Set your sender email address
 
             mailSender.send(mimeMessage);

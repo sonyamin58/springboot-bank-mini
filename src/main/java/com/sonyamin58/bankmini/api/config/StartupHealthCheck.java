@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -12,6 +13,7 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 
 @Component
+@Profile("!test")
 public class StartupHealthCheck implements ApplicationRunner {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(StartupHealthCheck.class);

@@ -83,6 +83,21 @@ spring.redis.password=rahasia12345
    mvn test
    ```
 
+## Run with Docker Compose
+1. **Copy env template (optional)**: adjust `.env` if you need non-default credentials/ports (defaults match the compose file).
+2. **Start all services**:
+   ```bash
+   docker compose up -d --build
+   ```
+   Services: app (`SERVER_PORT`, default 3000), PostgreSQL, RabbitMQ (+ management UI on `${SPRING_RABBITMQ_MANAGEMENT_PORT:-15672}`), Redis, MailHog (web UI on `${SPRING_MAIL_HOG_PORT:-8025}`).
+3. **Check health**: wait a few seconds, then visit `http://localhost:3000/actuator/health` or `http://localhost:3000/swagger-ui.html`.
+4. **Stop stack**:
+   ```bash
+   docker compose down
+   ```
+
+Volumes: PostgreSQL (`pgdata`), RabbitMQ (`rabbitmqdata`), and Redis (`redisdata`) persist between runs. Use `docker compose down -v` if you want to remove them.
+
 ## API usage
 - **Swagger UI**: `http://localhost:3000/swagger-ui.html`
 - **OpenAPI JSON**: `http://localhost:3000/v3/api-docs`
